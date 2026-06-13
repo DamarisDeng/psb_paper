@@ -1,0 +1,494 @@
+\documentclass{ws-procs11x85}
+\usepackage{ws-procs-thm}
+\usepackage{amsmath, amssymb}
+
+\begin{document}
+
+\title{CAPE: Covariance Alignment for Population Embedding\\
+in Single-Cell Cohort Studies}
+
+\author{Junyang Deng$^1$, Rong Ma$^{1,2,3}$}
+
+\address{$^1$Department of Biostatistics, Harvard T.H.\ Chan School of Public Health, Boston, MA 02115, USA\\
+$^2$Eric and Wendy Schmidt Center, Broad Institute, Cambridge, MA, USA\\
+$^3$Department of Data Science, Dana-Farber Cancer Institute, Boston, MA, USA\\
+E-mail: junyangdeng@hsph.harvard.edu, rongma@hsph.harvard.edu}
+
+\begin{abstract}
+Comparing biological samples in large single-cell cohorts remains difficult because most methods rely on predefined cell-type annotations or pre-computed cell embeddings, locking in consequential analytical choices before sample comparison even begins. We introduce CAPE (Covariance Alignment for Population Embedding), a framework that compares samples directly through the spectral alignment of their expression covariance structures. By eliminating the need for cell-type annotations and group labels, CAPE provides an unbiased perspective on cohort-level variation. The core mechanism relies on a shape conformity metric (SCM) that captures the alignment of dominant axes of cellular variation between samples. This metric is theoretically invariant to standard geometric transformations and computationally efficient, scaling linearly with the retained spectral components. Applied to a human bone marrow atlas, CAPE uncovers a continuous, donor-level trajectory driven by latent population geometry rather than measured clinical covariates. Furthermore, a companion feature prioritization approach identifies the lineage-specific gene programs—such as those regulating cytoskeletal remodeling and developmental signaling—that underlie this sample-level structure. Ultimately, CAPE establishes a robust, annotation-free foundation for discovering continuous and unanticipated variation in single-cell genomics.
+\end{abstract}
+
+\keywords{Population-scale Analysis; Single-cell RNA-seq; Covariance Alignment;
+Spectral methods; Unsupervised learning}
+
+\copyrightinfo{\copyright\ 2024 The Authors. Open Access chapter published by
+World Scientific Publishing Company and distributed under the terms of the
+Creative Commons Attribution Non-Commercial (CC BY-NC) 4.0 License.}
+
+%%--------------------------------------------------------------------
+\section{Introduction}
+%%--------------------------------------------------------------------
+Single-cell RNA sequencing (scRNA-seq) has transformed our understanding of
+cell-type diversity and cellular states. Studies that once profiled a handful
+of samples now routinely span tens to hundreds of donors, enabling cohort-level
+analyses of healthy variation, aging, and disease.~\cite{lupocyte2021,regev2017}
+Increasingly, the \emph{sample}---a donor, a condition, a timepoint---is itself
+the unit of scientific interest: which donor subpopulation shows altered immune
+composition? what trajectory does the bone marrow follow across healthy aging?
+Yet the dominant analysis paradigm remains cell-first. Cells are embedded,
+clustered, and labeled, and only then are predefined groups of samples compared.
+This workflow forces biology into predetermined containers before the actual
+comparison has even begun.
+
+The mismatch matters for two reasons. First, continuous or unanticipated
+variation is invisible to group-based tests: if samples differ along a gradient
+that cuts across annotation boundaries, no predefined label captures it. Second,
+every upstream choice---integration method, clustering resolution, marker-gene
+selection---introduces bias that propagates into the final sample comparison
+without a principled way to assess or correct it.
+
+A growing toolkit compares samples more directly, but each method trades one
+dependency for another. Annotation-dependent methods such as
+PILOT~\cite{joodaki2024pilot} and PhEMD~\cite{chen2020phemd} represent each
+sample by its distribution over cell types or learned subpopulations and compute
+inter-sample distances via optimal transport, capturing both compositional and
+relational differences; because the distance is computed over a discrete
+partition, however, it inherits the resolution and boundaries of the upstream
+annotation. Embedding-dependent methods sidestep labels but not coordinates:
+GloScope~\cite{wang2024gloscope} estimates per-sample densities in a shared
+cell embedding and compares them by symmetrized KL divergence---achieving strong
+performance in independent benchmarks~\cite{shitov2025benchmarking}---while
+scLKME~\cite{yi2023sclkme} encodes each sample by its similarity to shared
+landmark cells, both operating on a pre-computed embedding whose dimensionality
+reduction and batch integration they take as given. Covariate-model methods such
+as GEDI~\cite{madrigal2024gedi} parameterize sample-specific distortions of a
+shared manifold as functions of known variables such as disease status, enabling
+cluster-free differential expression but requiring sample metadata and producing
+no unsupervised representation. Across these families, no existing method
+combines annotation-free comparison with independence from a pre-computed
+embedding.
+
+We ask whether samples can be compared \emph{directly} from their expression
+matrices---without annotations, embeddings, or outcome variables. We introduce
+CAPE (Covariance Alignment for Population Embedding), which characterizes each
+sample through the spectral structure of its expression covariance: the dominant
+axes along which cells vary within that sample. This is a coordinate-free summary
+of population geometry, derived from the raw expression matrix and requiring no
+auxiliary input. Two samples are similar when their leading axes of variation
+align, and dissimilar when the dominant variation in one is orthogonal to that
+in the other.
+
+Because CAPE works in the space of variation itself, it does more than rank
+samples by distance: it surfaces the \emph{axes} of biological variation that
+organize a cohort, and it traces each axis back to the genes that drive it. We
+demonstrate both capabilities and formalize the underlying metric through three
+contributions. First, we define the shape conformity metric (SCM), a pairwise
+similarity measure with $[0,1]$ bounds, formal invariance properties, and
+linear-time computation via low-rank spectral summaries. Second, applied to a
+77-donor bone marrow cohort, CAPE recovers a continuous donor trajectory that is
+unexplained by clinical covariates yet strongly concordant with the
+annotation-requiring PILOT method---a new axis of variation made visible without
+labels or embeddings. Third, a gene-level prioritization step links this
+sample-level structure to specific gene programs using distributional divergence
+scores, with enrichment analysis confirming lineage-specific biology.
+
+%%--------------------------------------------------------------------
+\section{Methods}
+%%--------------------------------------------------------------------
+
+\subsection{Shape Conformity Metric}
+
+An overview of the CAPE framework is shown in
+Figure~\ref{fig:method-overview}.
+Let $X^{(s)} \in \mathbb{R}^{p \times n_s}$ denote the gene-by-cell
+expression matrix for sample $s$, with $p$ shared genes and $n_s$ cells.
+All matrices are preprocessed consistently: library-size normalized,
+log-transformed, restricted to the top highly variable genes, and
+cell-wise centered.
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=\linewidth]{img/figure1.png}}
+\caption{\textbf{Overview of the CAPE framework.}
+(a)~Each donor is represented by a gene-by-cell expression matrix
+encoding within-sample population structure.
+(b)~Pairwise similarity is computed using the SCM, a spectral metric
+based on covariance alignment.
+(c)~All pairwise similarities form an $N \times N$ sample similarity
+matrix.
+(d)~PCA of the similarity matrix produces a low-dimensional donor
+embedding.
+(e)~Downstream feature prioritization identifies genes whose
+cross-sample distributional variation aligns with the embedding.}
+\label{fig:method-overview}
+\end{figure}
+
+The intuition is straightforward.
+In a single dimension, two samples are similar if their dominant axes of
+cellular variation point in the same direction.
+CAPE extends this to $r$ dimensions by comparing the rank-$r$ leading
+variation axes of each sample.
+
+Formally, for $\ell = 1,2$, let $\{\lambda_i^{(\ell)}\}_{i=1}^r$ denote
+the leading $r$ eigenvalues of
+$p^{-1} X^{(\ell)\top} X^{(\ell)} \in \mathbb{R}^{n_\ell \times n_\ell}$.
+Let $\{\sigma_i\}_{i=1}^r$ denote the leading $r$ singular values of the
+cross-sample product $p^{-1} X^{(1)\top} X^{(2)}$.
+The \emph{shape conformity metric} (SCM) is
+\begin{equation}
+\label{eq:scm}
+S\!\left(X^{(1)}, X^{(2)}\right)
+= \frac{\sum_{i=1}^r \sigma_i^2}
+       {\sum_{i=1}^r \lambda_i^{(1)} \lambda_i^{(2)}}.
+\end{equation}
+The numerator measures total aligned variation between the two samples;
+the denominator gives the maximum aligned variation achievable if their
+leading covariance structures were perfectly matched.
+By von Neumann's trace inequality applied to the leading $r$ components,
+$\sum_{i=1}^r \sigma_i^2 \leq \sum_{i=1}^r \lambda_i^{(1)}\lambda_i^{(2)}$,
+so $S \in [0,1]$ whenever the denominator is positive.
+$S = 1$ when the two leading covariance structures coincide; $S \approx 0$
+when they are nearly orthogonal.
+
+\paragraph{Invariance properties.}
+The metric is invariant to shared orthogonal rotations of gene expression
+space (because both within-sample and cross-sample spectral quantities are
+preserved), uniform scaling (because numerator and denominator scale
+identically), and permutation of cells within a sample (because singular
+values and eigenvalues are unaffected by cell reordering).
+These invariances confirm that SCM measures relative covariance structure
+rather than the orientation of particular gene coordinates.
+
+\paragraph{Computational structure.}
+For each sample, the leading $r$ eigenvalues of $p^{-1}X^{(s)\top}X^{(s)}$
+are computed once via randomized SVD.
+Given these spectral summaries, the SCM for any pair of samples requires
+only the singular values of $p^{-1}X^{(1)\top}X^{(2)}$, computable at a
+cost that is linear in $r$ and independent of cell count.
+The full $N \times N$ similarity matrix is obtained in $O(N^2 r)$ time.
+
+\subsection{Sample-Level Embedding}
+
+Collecting all pairwise SCM values yields a sample--sample similarity
+matrix $\mathbf{S} \in \mathbb{R}^{N \times N}$,
+$\mathbf{S}_{ij} = S(X^{(i)}, X^{(j)})$.
+A low-dimensional embedding of the $N$ samples is obtained by applying
+PCA to $\mathbf{S}$ and retaining the leading components.
+
+\subsection{Covariate Adjustment}
+\label{sec:covariate-adjustment}
+
+To assess whether known covariates drive the sample-level structure, we
+regress pairwise similarities on covariate difference vectors:
+\begin{equation*}
+\mathbf{S}_{ij} = \alpha + \beta^\top Z_{ij} + \varepsilon_{ij},
+\qquad 1 \leq i < j \leq N,
+\end{equation*}
+where $Z_{ij}$ encodes absolute differences for continuous covariates
+and mismatch indicators for categorical ones.
+The residual similarity matrix
+$\mathbf{S}^{\mathrm{res}}_{ij} = \mathbf{S}_{ij} - \hat\alpha -
+\hat\beta^\top Z_{ij}$, symmetrized, replaces $\mathbf{S}$ for downstream
+analysis when covariate adjustment is applied.
+Because observations are dyadic, regression results are interpreted
+descriptively rather than as formal tests; for rigorous inference,
+permutation-based procedures such as MRQAP are recommended.~\cite{krackhardt1988}
+
+\subsection{Feature Prioritization}
+\label{sec:feature-prioritization}
+
+To identify genes whose cross-sample variation aligns with the recovered
+trajectory, we construct, for each gene $g$, a gene-specific
+dissimilarity matrix using the symmetric KL divergence between per-donor
+expression distributions:
+\begin{equation*}
+D_g(i,j) =
+\mathrm{KL}\!\left(P_g^{(i)} \,\|\, P_g^{(j)}\right)
++
+\mathrm{KL}\!\left(P_g^{(j)} \,\|\, P_g^{(i)}\right).
+\end{equation*}
+For each gene, the correlation between the upper-triangular entries of
+$D_g$ and $\mathbf{S}$ defines a ranking score:
+\begin{equation}
+\label{eq:gene-score}
+\rho_g = \mathrm{Pearson}\!\left(
+\{D_g(i,j): i < j\},\,
+\{\mathbf{S}_{ij}: i < j\}
+\right).
+\end{equation}
+Because $D_g$ is a dissimilarity and $\mathbf{S}$ is a similarity,
+genes whose distributions track the trajectory yield negative $\rho_g$.
+Genes are prioritized by $|\rho_g|$; the ranked list is treated as
+biological candidates for downstream enrichment analysis, not as a
+statistically certified discovery set.
+
+
+%%--------------------------------------------------------------------
+\section{Results}
+%%--------------------------------------------------------------------
+
+\subsection{Invariance and Sensitivity Checks}
+\label{sec:invariance}
+
+Before applying CAPE to biological data, we verified that the SCM behaves
+as expected under controlled perturbations, separating two questions.
+An \emph{invariance check} asks whether transformations the metric should
+ignore leave the similarity matrix and embedding unchanged.
+A \emph{sensitivity check} asks whether genuine perturbations move the
+embedding in a graded, interpretable way.
+
+We performed both experiments on the B-cell subset of the bone marrow
+atlas (20 donors, top 3{,}000 highly variable genes).
+For the invariance check we applied: shared orthogonal rotation of all
+donor matrices, per-donor orthogonal rotation, and shared global rescaling---
+all transformations under which SCM is theoretically invariant.
+For the sensitivity check we added element-wise Gaussian noise at
+$\sigma = 0.4$ (moderate) and $\sigma = 0.8$ (strong).
+Each perturbation's effect is summarized by the signed change
+$\Delta = \mathrm{SCM}_{\text{perturbed}} - \mathrm{SCM}_{\text{baseline}}$
+per donor pair (Figure~\ref{fig:invariance}).
+
+Invariance perturbations produce $\Delta$ distributions centered at zero
+and visually preserve the donor embedding, confirming that rotations and
+scaling have no effect beyond numerical noise.
+Noise perturbations behave differently: both decrease SCM, with the
+stronger noise ($\sigma = 0.8$) producing larger decreases and more
+donor displacement in the embedding.
+This graded sensitivity is important: movement in the CAPE embedding
+reflects genuine changes in expression structure, not arbitrary
+representational choices.
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=\linewidth]{img/batch_invariance/fig_5.png}}
+\caption{\textbf{Invariance and sensitivity checks for SCM.}
+(a)~Signed change in pairwise SCM ($\Delta = \mathrm{SCM}_{\text{perturbed}}
+- \mathrm{SCM}_{\text{baseline}}$).
+Rotation and scaling perturbations (invariance block) remain centered near
+zero; Gaussian noise (sensitivity block) decreases SCM in a
+strength-dependent manner.
+(b)~Donor embeddings before and after representative perturbations.
+Shared rotation preserves the embedding; moderate noise produces limited
+displacement; stronger noise causes larger, less-stable shifts.}
+\label{fig:invariance}
+\end{figure}
+
+\subsection{Dataset}
+
+We applied CAPE to a single-cell RNA-seq atlas of human bone marrow from
+77 healthy donors (Klein lab, Harvard University; data available upon
+request).
+The atlas contains 500{,}247 cells after quality control (mean
+$\approx\!6{,}500$ cells per donor) with 22 annotated cell types and rich
+donor metadata: age, sex, height, weight, smoking status, blood type, and
+CMV status.
+Because the cohort contains no predefined disease labels, it offers a
+challenging test of whether annotation-free methods can recover
+meaningful latent structure in healthy variation.
+
+For the global embedding, counts were library-size normalized,
+log-transformed, restricted to the top 3{,}000 highly variable genes,
+and cell-wise centered.
+Cell-type annotations were withheld from the CAPE pipeline; they were
+used only \emph{a posteriori} to interpret what the recovered trajectory
+represents.
+
+\subsection{A Continuous Donor Trajectory Emerges Without Annotations}
+
+The CAPE similarity matrix, when embedded by PCA, reveals a continuous
+donor-level trajectory rather than discrete clusters
+(Figure~\ref{fig:embedding}).
+This structure emerges purely from covariance geometry---no
+cell-type labels, no outcome variables, no batch covariates were used.
+The leading principal component separates donors along a smooth continuum,
+suggesting a dominant axis of population-structure variation across
+healthy individuals.
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=0.9\linewidth]{img/sample-embedding-1.png}}
+\caption{\textbf{Sample-level embedding of 77 healthy bone marrow donors.}
+Each point represents one donor, positioned by PCA on the CAPE similarity
+matrix. The continuous trajectory structure emerges without predefined
+labels, annotations, or covariates, and reflects latent variation in
+population geometry.}
+\label{fig:embedding}
+\end{figure}
+
+To test whether known covariates could explain this structure, we
+regressed pairwise similarities on all available donor metadata.
+The model accounted for only $R^2 = 0.019$ of similarity variance---
+clinical age, sex, height, weight, smoking status, blood type, and CMV
+status together have essentially no explanatory power.
+The embedding geometry is unchanged after covariate residualization,
+confirming that the trajectory reflects biology not captured by the
+measured metadata.
+
+\subsection{Cell-Type Composition Polarizes Along the Trajectory}
+
+Ordering donors by their CAPE trajectory score and examining annotated
+cell-type proportions reveals a global compositional polarization
+(Figure~\ref{fig:celltypes}).
+Cell types do not vary randomly across donors; instead, many compartments
+increase or decrease monotonically along the trajectory, forming two
+broad counter-varying groups.
+This result establishes that the abstract covariance-based ordering
+corresponds to a concrete biological signal: a coordinated shift in the
+relative abundance of distinct hematopoietic lineages across the healthy
+cohort.
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=\linewidth]{img/cell-type-proportion.png}}
+\caption{\textbf{Cell-type proportions along the donor trajectory.}
+Donors are ordered by CAPE trajectory score; cell-type proportions are
+z-scored across donors. Most compartments show coherent monotonic trends,
+revealing a polarized compositional shift across the healthy cohort.}
+\label{fig:celltypes}
+\end{figure}
+
+\subsection{Feature Prioritization Recovers Lineage-Specific Biology}
+
+We applied the feature prioritization framework
+(Section~\ref{sec:feature-prioritization}) within each of the 22
+annotated cell types.
+For erythroid progenitors---the cell type with the strongest trajectory
+signal---the top-ranked genes include
+ETV6 (erythroid/myeloid specification),
+MYC (erythroblast proliferation),
+SERPINB1 (erythroid maturation), and
+ELMO1 (cytoskeletal remodeling during enucleation).
+Overlaying gene expression on the erythroid-specific donor embedding
+confirms systematic gradients aligned with the trajectory direction
+(Figure~\ref{fig:erythroid}).
+Pathway enrichment of the top-ranked erythroid gene set recovers actin
+binding, microtubule binding, tubulin binding, organelle organization,
+and membrane trafficking (FDR $< 0.1$;
+Figure~\ref{fig:gsea})---precisely the cytoskeletal machinery required for
+erythroid terminal differentiation and enucleation.
+
+The same pattern holds in other lineages:
+top-ranked B-cell genes include LYN, IRF4, TCL1A, and IGHM, with
+enrichment in BCR signaling;
+megakaryocyte top genes include GP9, CLEC1B, and TMSB4X, with enrichment
+in platelet activation;
+dendritic cell top genes recover CLEC9A and cDC1-specific programs.
+In each case, annotation-free covariance alignment surfaces the genes
+that define each lineage's functional biology.
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=\linewidth]{img/gene_scoring/erythroid_top_genes.png}}
+\caption{\textbf{Top-ranked gene expression on the erythroid trajectory.}
+Expression of the highest-$|\rho_g|$ genes overlaid on the donor-level
+embedding for erythroid progenitors. Each point is one donor; color
+indicates mean expression within that donor. Systematic gradients aligned
+with the trajectory are visible across all displayed genes.}
+\label{fig:erythroid}
+\end{figure}
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=0.5\linewidth]{img/gene_scoring/erythroid_gsea_selected.png}}
+\caption{\textbf{Pathway enrichment for top erythroid genes (FDR $< 0.1$).}
+Top-$|\rho_g|$ genes in erythroid progenitors enrich for actin and
+microtubule binding, organelle organization, and membrane
+trafficking---processes required for cytoskeletal reorganization during
+erythroid terminal differentiation.}
+\label{fig:gsea}
+\end{figure}
+
+\subsection{Annotation-Free Agreement with PILOT}
+
+To benchmark CAPE against an established method, we compared its global
+donor ordering to that produced by PILOT~\cite{joodaki2024pilot}, which
+requires predefined cell-type annotations as input.
+PILOT was applied with its native annotation inputs and the same upstream
+PCA representation; its diffusion coordinate was converted to a rank.
+
+Despite operating without any annotation information, CAPE recovers a
+donor ordering that is nearly identical to PILOT's:
+Spearman $|\rho| = 0.936$, Kendall $|\tau| = 0.810$ ($n = 77$;
+Figure~\ref{fig:benchmark}).
+The negative sign reflects an arbitrary orientation difference.
+Applying covariate adjustment to the CAPE similarity matrix has negligible
+effect ($|\rho| = 0.939$, $|\tau| = 0.800$), confirming that the
+concordance reflects shared biological structure rather than shared
+technical confounds.
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=\linewidth]{img/benchmark/compare-with-pilot.png}}
+\caption{\textbf{Donor-trajectory concordance between CAPE and PILOT.}
+Left: principal-graph embedding from PILOT. Right: PILOT pseudotime rank
+versus CAPE global trajectory rank for all 77 donors. The strong monotonic
+relationship (Spearman $|\rho| = 0.936$) shows that CAPE recovers a concordant
+donor ordering without the cell-type annotations PILOT requires.}
+\label{fig:benchmark}
+\end{figure}
+
+%%--------------------------------------------------------------------
+\section{Discussion}
+%%--------------------------------------------------------------------
+
+CAPE demonstrates that sample-level trajectories can be recovered
+directly from expression covariance structure, without annotations,
+embeddings, or outcome variables.
+On the bone marrow cohort, it surfaces a continuous donor trajectory
+that is invisible to clinical metadata and is reproduced at high
+fidelity by a method that uses substantially more input information.
+The feature prioritization step connects this abstract geometric
+structure to concrete gene programs, providing a biologically
+interpretable account of what differs across donors.
+
+Several limitations deserve emphasis.
+The SCM captures second-order covariance structure; samples that differ in
+higher-order distributional features---multimodality, skewness, tail
+behavior---may not be distinguished.
+All biological analyses were conducted on a single healthy cohort; the
+method's performance on disease cohorts, multi-condition studies, or data
+with strong discrete structure remains to be established.
+Feature prioritization produces ranked candidates, not statistically
+certified discoveries; a formal null model via similarity-matrix
+permutation would improve specificity.
+The dyadic regression used for covariate adjustment violates standard
+independence assumptions and should be interpreted descriptively; rigorous
+inference would use MRQAP or related permutation tests.~\cite{krackhardt1988}
+
+Looking ahead, the most pressing extension is rigorous benchmarking
+across multiple datasets with known ground truth, comparing CAPE against
+the full landscape of sample-comparison methods.
+Application to disease cohorts---where discrete and continuous variation
+co-exist---would test whether the metric can remain sensitive to
+annotation-free structure under stronger confounding.
+Introducing formal null models for feature prioritization would transform
+the ranked gene list into a statistically controlled discovery procedure,
+making the framework suitable for hypothesis generation in studies where
+false discovery control is essential.
+
+%%--------------------------------------------------------------------
+\section{Conclusion}
+%%--------------------------------------------------------------------
+
+CAPE provides an annotation-free, computationally efficient, and
+theoretically grounded approach to sample-level comparison in single-cell
+cohort studies.
+The shape conformity metric operates directly on expression matrices,
+avoiding the annotation and embedding dependencies of existing methods
+while retaining interpretability through formal invariance properties and
+a companion gene-prioritization pipeline.
+Applied to a healthy bone marrow cohort, it recovers a continuous
+donor trajectory concordant with annotation-requiring baselines,
+resolves compositional polarization across hematopoietic lineages, and
+surfaces gene programs with clear lineage-specific enrichment.
+These results suggest that population-structure geometry, encoded in the
+leading modes of within-sample covariance, is a useful and underexplored
+signal for discovering latent structure in single-cell cohorts.
+
+%%--------------------------------------------------------------------
+\section*{Acknowledgments}
+%%--------------------------------------------------------------------
+
+We thank Dr.\ Allon Klein and colleagues for providing the bone marrow
+atlas data.
+J.D.\ was supported by the Master of Science program in Computational
+Biology and Quantitative Genomics at Harvard T.H.\ Chan School of Public
+Health.
+
+\bibliographystyle{ws-procs11x85}
+\bibliography{references}
+
+\end{document}

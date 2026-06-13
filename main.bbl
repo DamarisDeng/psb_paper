@@ -1,0 +1,30 @@
+\begin{thebibliography}{1}
+
+\bibitem{lupocyte2021}
+M.~P. Emont, C.~Jacobs, A.~L. Essene, D.~Pant, D.~Tenen, D.~L. Bhatt {\em et~al.}, A single-cell atlas of human and mouse white adipose tissue, {\em Nature} {\bf 603}, 926  (2022).
+
+\bibitem{regev2017}
+A.~Regev, S.~A. Teichmann, E.~S. Lander, I.~Amit, C.~Benoist, E.~Birney, B.~Bodenmiller, P.~Campbell, P.~Carninci, M.~Clatworthy {\em et~al.}, The {Human Cell Atlas}, {\em eLife} {\bf 6}, p. e27041  (2017).
+
+\bibitem{joodaki2024pilot}
+M.~Joodaki, M.~Shaigan, V.~Parra, R.~D. B{\"u}low, C.~Kuppe, D.~L. H{\"o}lscher, M.~Cheng, J.~S. Nagai, M.~Goedertier, N.~Bouteldja, V.~Tesar, J.~Barratt, I.~S. Roberts, R.~Coppo, R.~Kramann, P.~Boor and I.~G. Costa, Detection of patient-level distances from single cell genomics and pathomics data with optimal transport ({PILOT}), {\em Molecular Systems Biology} {\bf 20}, 57  (2024).
+
+\bibitem{chen2020phemd}
+W.~S. Chen, N.~Zivanovic, D.~van Dijk, G.~Wolf, B.~Bodenmiller and S.~Krishnaswamy, Uncovering axes of variation among single-cell cancer specimens, {\em Nature Methods} {\bf 17}, 302  (2020).
+
+\bibitem{wang2024gloscope}
+H.~Wang, W.~Torous, B.~Gong and E.~Purdom, Visualizing {scRNA-Seq} data at population scale with {GloScope}, {\em Genome Biology} {\bf 25}, p. 259  (2024).
+
+\bibitem{shitov2025benchmarking}
+V.~Shitov, M.~Moghareh~Dehkordi and M.~D. Luecken, Benchmarking sample representations from single-cell data: Metrics for biologically meaningful embeddings, {\em OpenReview (LMRL Workshop, ICLR 2025)} {\bf 2025}  (2025).
+
+\bibitem{yi2023sclkme}
+H.~Yi and N.~Stanley, {scLKME}: A landmark-based approach for generating multi-cellular sample embeddings from single-cell data, {\em bioRxiv} {\bf 2023}  (2023).
+
+\bibitem{madrigal2024gedi}
+A.~Madrigal, T.~Lu, L.~M. Soto and H.~S. Najafabadi, A unified model for interpretable latent embedding of multi-sample, multi-condition single-cell data, {\em Nature Communications} {\bf 15}, p. 6573  (2024).
+
+\bibitem{krackhardt1988}
+D.~Krackhardt, Predicting with networks: Nonparametric multiple regression analysis of dyadic data, {\em Social Networks} {\bf 10}, 359  (1988).
+
+\end{thebibliography}
