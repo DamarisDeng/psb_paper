@@ -93,18 +93,12 @@ sample-level structure to specific gene programs using distributional divergence
 scores, with enrichment analysis confirming lineage-specific biology.
 
 %%--------------------------------------------------------------------
-\section{Methods}
+\section{Results}
 %%--------------------------------------------------------------------
+\subsection{Overview of CAPE framework}
+Conceptually, the CAPE framework (Figure \ref{fig:method-overview}) operates in two steps. First, it quantifies the similarity between every pair of biological samples using the Shape Conformity Metric (SCM), which derives from the spectral alignment of their expression covariance structures. Second, it aggregates these pairwise similarity scores into a global similarity matrix and applies dimensionality reduction to generate a continuous, low-dimensional sample-level embedding.
 
-\subsection{Shape Conformity Metric}
-
-An overview of the CAPE framework is shown in
-Figure~\ref{fig:method-overview}.
-Let $X^{(s)} \in \mathbb{R}^{p \times n_s}$ denote the gene-by-cell
-expression matrix for sample $s$, with $p$ shared genes and $n_s$ cells.
-All matrices are preprocessed consistently: library-size normalized,
-log-transformed, restricted to the top highly variable genes, and
-cell-wise centered.
+The output is a distinct vector for each sample, defined relative to the rest of the cohort. By eliminating dependencies on predefined cell-type labels, reference embeddings, or clinical metadata, this representation enables three downstream applications: recovering continuous donor trajectories, characterizing compositional polarization, and prioritizing lineage-specific gene programs.  
 
 \begin{figure}[htp]
 \centerline{\includegraphics[width=\linewidth]{img/figure1.png}}
@@ -122,176 +116,16 @@ cross-sample distributional variation aligns with the embedding.}
 \label{fig:method-overview}
 \end{figure}
 
-The intuition is straightforward.
-In a single dimension, two samples are similar if their dominant axes of
-cellular variation point in the same direction.
-CAPE extends this to $r$ dimensions by comparing the rank-$r$ leading
-variation axes of each sample.
+\subsection{CAPE is good}
 
-Formally, for $\ell = 1,2$, let $\{\lambda_i^{(\ell)}\}_{i=1}^r$ denote
-the leading $r$ eigenvalues of
-$p^{-1} X^{(\ell)\top} X^{(\ell)} \in \mathbb{R}^{n_\ell \times n_\ell}$.
-Let $\{\sigma_i\}_{i=1}^r$ denote the leading $r$ singular values of the
-cross-sample product $p^{-1} X^{(1)\top} X^{(2)}$.
-The \emph{shape conformity metric} (SCM) is
-\begin{equation}
-\label{eq:scm}
-S\!\left(X^{(1)}, X^{(2)}\right)
-= \frac{\sum_{i=1}^r \sigma_i^2}
-       {\sum_{i=1}^r \lambda_i^{(1)} \lambda_i^{(2)}}.
-\end{equation}
-The numerator measures total aligned variation between the two samples;
-the denominator gives the maximum aligned variation achievable if their
-leading covariance structures were perfectly matched.
-By von Neumann's trace inequality applied to the leading $r$ components,
-$\sum_{i=1}^r \sigma_i^2 \leq \sum_{i=1}^r \lambda_i^{(1)}\lambda_i^{(2)}$,
-so $S \in [0,1]$ whenever the denominator is positive.
-$S = 1$ when the two leading covariance structures coincide; $S \approx 0$
-when they are nearly orthogonal.
+This section should include some benchmarking experiments. 
 
-\paragraph{Invariance properties.}
-The metric is invariant to shared orthogonal rotations of gene expression
-space (because both within-sample and cross-sample spectral quantities are
-preserved), uniform scaling (because numerator and denominator scale
-identically), and permutation of cells within a sample (because singular
-values and eigenvalues are unaffected by cell reordering).
-These invariances confirm that SCM measures relative covariance structure
-rather than the orientation of particular gene coordinates.
-
-\paragraph{Computational structure.}
-For each sample, the leading $r$ eigenvalues of $p^{-1}X^{(s)\top}X^{(s)}$
-are computed once via randomized SVD.
-Given these spectral summaries, the SCM for any pair of samples requires
-only the singular values of $p^{-1}X^{(1)\top}X^{(2)}$, computable at a
-cost that is linear in $r$ and independent of cell count.
-The full $N \times N$ similarity matrix is obtained in $O(N^2 r)$ time.
-
-\subsection{Sample-Level Embedding}
-
-Collecting all pairwise SCM values yields a sample--sample similarity
-matrix $\mathbf{S} \in \mathbb{R}^{N \times N}$,
-$\mathbf{S}_{ij} = S(X^{(i)}, X^{(j)})$.
-A low-dimensional embedding of the $N$ samples is obtained by applying
-PCA to $\mathbf{S}$ and retaining the leading components.
-
-\subsection{Covariate Adjustment}
-\label{sec:covariate-adjustment}
-
-To assess whether known covariates drive the sample-level structure, we
-regress pairwise similarities on covariate difference vectors:
-\begin{equation*}
-\mathbf{S}_{ij} = \alpha + \beta^\top Z_{ij} + \varepsilon_{ij},
-\qquad 1 \leq i < j \leq N,
-\end{equation*}
-where $Z_{ij}$ encodes absolute differences for continuous covariates
-and mismatch indicators for categorical ones.
-The residual similarity matrix
-$\mathbf{S}^{\mathrm{res}}_{ij} = \mathbf{S}_{ij} - \hat\alpha -
-\hat\beta^\top Z_{ij}$, symmetrized, replaces $\mathbf{S}$ for downstream
-analysis when covariate adjustment is applied.
-Because observations are dyadic, regression results are interpreted
-descriptively rather than as formal tests; for rigorous inference,
-permutation-based procedures such as MRQAP are recommended.~\cite{krackhardt1988}
-
-\subsection{Feature Prioritization}
-\label{sec:feature-prioritization}
-
-To identify genes whose cross-sample variation aligns with the recovered
-trajectory, we construct, for each gene $g$, a gene-specific
-dissimilarity matrix using the symmetric KL divergence between per-donor
-expression distributions:
-\begin{equation*}
-D_g(i,j) =
-\mathrm{KL}\!\left(P_g^{(i)} \,\|\, P_g^{(j)}\right)
-+
-\mathrm{KL}\!\left(P_g^{(j)} \,\|\, P_g^{(i)}\right).
-\end{equation*}
-For each gene, the correlation between the upper-triangular entries of
-$D_g$ and $\mathbf{S}$ defines a ranking score:
-\begin{equation}
-\label{eq:gene-score}
-\rho_g = \mathrm{Pearson}\!\left(
-\{D_g(i,j): i < j\},\,
-\{\mathbf{S}_{ij}: i < j\}
-\right).
-\end{equation}
-Because $D_g$ is a dissimilarity and $\mathbf{S}$ is a similarity,
-genes whose distributions track the trajectory yield negative $\rho_g$.
-Genes are prioritized by $|\rho_g|$; the ranked list is treated as
-biological candidates for downstream enrichment analysis, not as a
-statistically certified discovery set.
-
-
-%%--------------------------------------------------------------------
-\section{Results}
-%%--------------------------------------------------------------------
-
-\subsection{Invariance and Sensitivity Checks}
-\label{sec:invariance}
-
-Before applying CAPE to biological data, we verified that the SCM behaves
-as expected under controlled perturbations, separating two questions.
-An \emph{invariance check} asks whether transformations the metric should
-ignore leave the similarity matrix and embedding unchanged.
-A \emph{sensitivity check} asks whether genuine perturbations move the
-embedding in a graded, interpretable way.
-
-We performed both experiments on the B-cell subset of the bone marrow
-atlas (20 donors, top 3{,}000 highly variable genes).
-For the invariance check we applied: shared orthogonal rotation of all
-donor matrices, per-donor orthogonal rotation, and shared global rescaling---
-all transformations under which SCM is theoretically invariant.
-For the sensitivity check we added element-wise Gaussian noise at
-$\sigma = 0.4$ (moderate) and $\sigma = 0.8$ (strong).
-Each perturbation's effect is summarized by the signed change
-$\Delta = \mathrm{SCM}_{\text{perturbed}} - \mathrm{SCM}_{\text{baseline}}$
-per donor pair (Figure~\ref{fig:invariance}).
-
-Invariance perturbations produce $\Delta$ distributions centered at zero
-and visually preserve the donor embedding, confirming that rotations and
-scaling have no effect beyond numerical noise.
-Noise perturbations behave differently: both decrease SCM, with the
-stronger noise ($\sigma = 0.8$) producing larger decreases and more
-donor displacement in the embedding.
-This graded sensitivity is important: movement in the CAPE embedding
-reflects genuine changes in expression structure, not arbitrary
-representational choices.
-
-\begin{figure}[htp]
-\centerline{\includegraphics[width=\linewidth]{img/batch_invariance/fig_5.png}}
-\caption{\textbf{Invariance and sensitivity checks for SCM.}
-(a)~Signed change in pairwise SCM ($\Delta = \mathrm{SCM}_{\text{perturbed}}
-- \mathrm{SCM}_{\text{baseline}}$).
-Rotation and scaling perturbations (invariance block) remain centered near
-zero; Gaussian noise (sensitivity block) decreases SCM in a
-strength-dependent manner.
-(b)~Donor embeddings before and after representative perturbations.
-Shared rotation preserves the embedding; moderate noise produces limited
-displacement; stronger noise causes larger, less-stable shifts.}
-\label{fig:invariance}
-\end{figure}
-
-\subsection{Dataset}
-
-We applied CAPE to a single-cell RNA-seq atlas of human bone marrow from
-77 healthy donors (Klein lab, Harvard University; data available upon
-request).
-The atlas contains 500{,}247 cells after quality control (mean
-$\approx\!6{,}500$ cells per donor) with 22 annotated cell types and rich
-donor metadata: age, sex, height, weight, smoking status, blood type, and
-CMV status.
-Because the cohort contains no predefined disease labels, it offers a
-challenging test of whether annotation-free methods can recover
-meaningful latent structure in healthy variation.
-
-For the global embedding, counts were library-size normalized,
-log-transformed, restricted to the top 3{,}000 highly variable genes,
-and cell-wise centered.
-Cell-type annotations were withheld from the CAPE pipeline; they were
-used only \emph{a posteriori} to interpret what the recovered trajectory
-represents.
+Should include one trajectory simulation. 
+Need to answer: what is a trajectory, how is CAPE and other tools doing.
 
 \subsection{A Continuous Donor Trajectory Emerges Without Annotations}
+
+% TODO: Do not describe such a simple phenomenon using a section. Can directly go to more interesting results. 
 
 The CAPE similarity matrix, when embedded by PCA, reveals a continuous
 donor-level trajectory rather than discrete clusters
@@ -420,6 +254,7 @@ donor ordering without the cell-type annotations PILOT requires.}
 \label{fig:benchmark}
 \end{figure}
 
+
 %%--------------------------------------------------------------------
 \section{Discussion}
 %%--------------------------------------------------------------------
@@ -458,6 +293,184 @@ Introducing formal null models for feature prioritization would transform
 the ranked gene list into a statistically controlled discovery procedure,
 making the framework suitable for hypothesis generation in studies where
 false discovery control is essential.
+
+%%--------------------------------------------------------------------
+\section{Methods}
+%%--------------------------------------------------------------------
+
+\subsection{Shape Conformity Metric}
+
+An overview of the CAPE framework is shown in
+Figure~\ref{fig:method-overview}.
+Let $X^{(s)} \in \mathbb{R}^{p \times n_s}$ denote the gene-by-cell
+expression matrix for sample $s$, with $p$ shared genes and $n_s$ cells.
+All matrices are preprocessed consistently: library-size normalized,
+log-transformed, restricted to the top highly variable genes, and
+cell-wise centered.
+
+The intuition is straightforward.
+In a single dimension, two samples are similar if their dominant axes of
+cellular variation point in the same direction.
+CAPE extends this to $r$ dimensions by comparing the rank-$r$ leading
+variation axes of each sample.
+
+Formally, for $\ell = 1,2$, let $\{\lambda_i^{(\ell)}\}_{i=1}^r$ denote
+the leading $r$ eigenvalues of
+$p^{-1} X^{(\ell)\top} X^{(\ell)} \in \mathbb{R}^{n_\ell \times n_\ell}$.
+Let $\{\sigma_i\}_{i=1}^r$ denote the leading $r$ singular values of the
+cross-sample product $p^{-1} X^{(1)\top} X^{(2)}$.
+The \emph{shape conformity metric} (SCM) is
+\begin{equation}
+\label{eq:scm}
+S\!\left(X^{(1)}, X^{(2)}\right)
+= \frac{\sum_{i=1}^r \sigma_i^2}
+       {\sum_{i=1}^r \lambda_i^{(1)} \lambda_i^{(2)}}.
+\end{equation}
+The numerator measures total aligned variation between the two samples;
+the denominator gives the maximum aligned variation achievable if their
+leading covariance structures were perfectly matched.
+By von Neumann's trace inequality applied to the leading $r$ components,
+$\sum_{i=1}^r \sigma_i^2 \leq \sum_{i=1}^r \lambda_i^{(1)}\lambda_i^{(2)}$,
+so $S \in [0,1]$ whenever the denominator is positive.
+$S = 1$ when the two leading covariance structures coincide; $S \approx 0$
+when they are nearly orthogonal.
+
+\paragraph{Invariance properties.}
+The metric is invariant to shared orthogonal rotations of gene expression
+space (because both within-sample and cross-sample spectral quantities are
+preserved), uniform scaling (because numerator and denominator scale
+identically), and permutation of cells within a sample (because singular
+values and eigenvalues are unaffected by cell reordering).
+These invariances confirm that SCM measures relative covariance structure
+rather than the orientation of particular gene coordinates.
+
+\paragraph{Computational structure.}
+For each sample, the leading $r$ eigenvalues of $p^{-1}X^{(s)\top}X^{(s)}$
+are computed once via randomized SVD.
+Given these spectral summaries, the SCM for any pair of samples requires
+only the singular values of $p^{-1}X^{(1)\top}X^{(2)}$, computable at a
+cost that is linear in $r$ and independent of cell count.
+The full $N \times N$ similarity matrix is obtained in $O(N^2 r)$ time.
+
+\subsection{Sample-Level Embedding}
+
+Collecting all pairwise SCM values yields a sample--sample similarity
+matrix $\mathbf{S} \in \mathbb{R}^{N \times N}$,
+$\mathbf{S}_{ij} = S(X^{(i)}, X^{(j)})$.
+A low-dimensional embedding of the $N$ samples is obtained by applying
+PCA to $\mathbf{S}$ and retaining the leading components.
+
+\subsection{Covariate Adjustment}
+\label{sec:covariate-adjustment}
+
+To assess whether known covariates drive the sample-level structure, we
+regress pairwise similarities on covariate difference vectors:
+\begin{equation*}
+\mathbf{S}_{ij} = \alpha + \beta^\top Z_{ij} + \varepsilon_{ij},
+\qquad 1 \leq i < j \leq N,
+\end{equation*}
+where $Z_{ij}$ encodes absolute differences for continuous covariates
+and mismatch indicators for categorical ones.
+The residual similarity matrix
+$\mathbf{S}^{\mathrm{res}}_{ij} = \mathbf{S}_{ij} - \hat\alpha -
+\hat\beta^\top Z_{ij}$, symmetrized, replaces $\mathbf{S}$ for downstream
+analysis when covariate adjustment is applied.
+Because observations are dyadic, regression results are interpreted
+descriptively rather than as formal tests; for rigorous inference,
+permutation-based procedures such as MRQAP are recommended.~\cite{krackhardt1988}
+
+\subsection{Feature Prioritization}
+\label{sec:feature-prioritization}
+
+To identify genes whose cross-sample variation aligns with the recovered
+trajectory, we construct, for each gene $g$, a gene-specific
+dissimilarity matrix using the symmetric KL divergence between per-donor
+expression distributions:
+\begin{equation*}
+D_g(i,j) =
+\mathrm{KL}\!\left(P_g^{(i)} \,\|\, P_g^{(j)}\right)
++
+\mathrm{KL}\!\left(P_g^{(j)} \,\|\, P_g^{(i)}\right).
+\end{equation*}
+For each gene, the correlation between the upper-triangular entries of
+$D_g$ and $\mathbf{S}$ defines a ranking score:
+\begin{equation}
+\label{eq:gene-score}
+\rho_g = \mathrm{Pearson}\!\left(
+\{D_g(i,j): i < j\},\,
+\{\mathbf{S}_{ij}: i < j\}
+\right).
+\end{equation}
+Because $D_g$ is a dissimilarity and $\mathbf{S}$ is a similarity,
+genes whose distributions track the trajectory yield negative $\rho_g$.
+Genes are prioritized by $|\rho_g|$; the ranked list is treated as
+biological candidates for downstream enrichment analysis, not as a
+statistically certified discovery set.
+
+\subsection{Invariance and Sensitivity Checks}
+\label{sec:invariance}
+
+Before applying CAPE to biological data, we verified that the SCM behaves
+as expected under controlled perturbations, separating two questions.
+An \emph{invariance check} asks whether transformations the metric should
+ignore leave the similarity matrix and embedding unchanged.
+A \emph{sensitivity check} asks whether genuine perturbations move the
+embedding in a graded, interpretable way.
+
+We performed both experiments on the B-cell subset of the bone marrow
+atlas (20 donors, top 3{,}000 highly variable genes).
+For the invariance check we applied: shared orthogonal rotation of all
+donor matrices, per-donor orthogonal rotation, and shared global rescaling---
+all transformations under which SCM is theoretically invariant.
+For the sensitivity check we added element-wise Gaussian noise at
+$\sigma = 0.4$ (moderate) and $\sigma = 0.8$ (strong).
+Each perturbation's effect is summarized by the signed change
+$\Delta = \mathrm{SCM}_{\text{perturbed}} - \mathrm{SCM}_{\text{baseline}}$
+per donor pair (Figure~\ref{fig:invariance}).
+
+Invariance perturbations produce $\Delta$ distributions centered at zero
+and visually preserve the donor embedding, confirming that rotations and
+scaling have no effect beyond numerical noise.
+Noise perturbations behave differently: both decrease SCM, with the
+stronger noise ($\sigma = 0.8$) producing larger decreases and more
+donor displacement in the embedding.
+This graded sensitivity is important: movement in the CAPE embedding
+reflects genuine changes in expression structure, not arbitrary
+representational choices.
+
+\begin{figure}[htp]
+\centerline{\includegraphics[width=0.75\linewidth]{img/batch_invariance/fig_5.png}}
+\caption{\textbf{Invariance and sensitivity checks for SCM.}
+(a)~Signed change in pairwise SCM ($\Delta = \mathrm{SCM}_{\text{perturbed}}
+- \mathrm{SCM}_{\text{baseline}}$).
+Rotation and scaling perturbations (invariance block) remain centered near
+zero; Gaussian noise (sensitivity block) decreases SCM in a
+strength-dependent manner.
+(b)~Donor embeddings before and after representative perturbations.
+Shared rotation preserves the embedding; moderate noise produces limited
+displacement; stronger noise causes larger, less-stable shifts.}
+\label{fig:invariance}
+\end{figure}
+
+\subsection{Dataset}
+
+We applied CAPE to a single-cell RNA-seq atlas of human bone marrow from
+77 healthy donors (Klein lab, Harvard University; data available upon
+request).
+The atlas contains 500{,}247 cells after quality control (mean
+$\approx\!6{,}500$ cells per donor) with 22 annotated cell types and rich
+donor metadata: age, sex, height, weight, smoking status, blood type, and
+CMV status.
+Because the cohort contains no predefined disease labels, it offers a
+challenging test of whether annotation-free methods can recover
+meaningful latent structure in healthy variation.
+
+For the global embedding, counts were library-size normalized,
+log-transformed, restricted to the top 3{,}000 highly variable genes,
+and cell-wise centered.
+Cell-type annotations were withheld from the CAPE pipeline; they were
+used only \emph{a posteriori} to interpret what the recovered trajectory
+represents.
 
 %%--------------------------------------------------------------------
 \section{Conclusion}
